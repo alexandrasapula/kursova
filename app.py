@@ -22,19 +22,29 @@ def compute(v):
     ss = steady_state(p) if p.d > 1e-9 else None
     t, k = integrate(v["k0"], p, v["T"], 0.05, "rk4")
     gold = golden_rule(p) if p.d > 1e-9 else None
-    return dict(p=p, ss=ss, t=t, k=k, y=f(k, p), c=(1 - p.s) * f(k, p),
+    A = np.exp(p.g * t)
+    y = f(k, p)
+    return dict(p=p, ss=ss, t=t, k=k, y=y, c=(1 - p.s) * y,
+                yl=A * y,
+                yl_star=A * ss["y"] if ss else None,
                 lam=convergence_rate(p) if ss else None, gold=gold if ss else None)
 
 
 def draw(fig, d, limits=None):
-    """Малює чотири панелі"""
+    """Малює п'ять панелей"""
     fig.clear()
     p, ss, t = d["p"], d["ss"], d["t"]
-    ax = fig.subplots(2, 2)
+    gs = fig.add_gridspec(2, 6)
+    ax_k = fig.add_subplot(gs[0, 0:2])
+    ax_y = fig.add_subplot(gs[0, 2:4])
+    ax_c = fig.add_subplot(gs[0, 4:6])
+    ax_ph = fig.add_subplot(gs[1, 0:3])
+    ax_yl = fig.add_subplot(gs[1, 3:6])
+    axes = [ax_k, ax_y, ax_c, ax_ph, ax_yl]
     star = lambda key: ss[key] if ss else None
-    series = [(ax[0, 0], d["k"], star("k"), "k(t) – капітал на од. ефективної праці"),
-              (ax[0, 1], d["y"], star("y"), "y(t) – випуск на од. ефективної праці"),
-              (ax[1, 0], d["c"], star("c"), "c(t) – споживання на од. ефективної праці")]
+    series = [(ax_k, d["k"], star("k"), "k(t)\nкапітал на од. ефективної праці"),
+              (ax_y, d["y"], star("y"), "y(t)\nвипуск на од. ефективної праці"),
+              (ax_c, d["c"], star("c"), "c(t)\nспоживання на од. ефективної праці")]
     for a, ser, level, title in series:
         a.plot(t, ser, color="#1f3a5f")
         if level is not None:
@@ -42,25 +52,33 @@ def draw(fig, d, limits=None):
         a.set_title(title, fontsize=9)
         a.set_xlabel("t, роки", fontsize=8)
         a.grid(alpha=0.3)
+    # фазова діаграма
     kmax = 1.1 * float(np.max(d["k"]))
     if ss:
         kmax = max(kmax, 1.2 * ss["k"])
     kk = np.linspace(0, kmax, 300)
-    a = ax[1, 1]
-    a.plot(kk, p.s * f(kk, p), color="#1f3a5f", label="s·k^α")
-    a.plot(kk, p.d * kk, color="#c0392b", label="(δ+n+g)·k")
+    ax_ph.plot(kk, p.s * f(kk, p), color="#1f3a5f", label="s·k^α")
+    ax_ph.plot(kk, p.d * kk, color="#c0392b", label="(δ+n+g)·k")
     if ss:
-        a.plot(ss["k"], p.s * ss["y"], "ko")
-    a.set_title("Фазова діаграма", fontsize=9)
-    a.set_xlabel("k", fontsize=8)
-    a.legend(fontsize=8, frameon=False)
-    a.grid(alpha=0.3)
+        ax_ph.plot(ss["k"], p.s * ss["y"], "ko")
+    ax_ph.set_title("Фазова діаграма", fontsize=9)
+    ax_ph.set_xlabel("k", fontsize=8)
+    ax_ph.legend(fontsize=8, frameon=False)
+    ax_ph.grid(alpha=0.3)
+    # дохід на одного працівника
+    ax_yl.plot(t, d["yl"], color="#1f3a5f", label="Y/L")
+    if d["yl_star"] is not None:
+        ax_yl.plot(t, d["yl_star"], ls="--", color="gray", lw=0.9, label="A(t)·y*")
+    ax_yl.set_title("Y/L = A(t)·y(t)\nдохід на одного працівника (A₀ = 1)", fontsize=9)
+    ax_yl.set_xlabel("t, роки", fontsize=8)
+    ax_yl.legend(fontsize=8, frameon=False)
+    ax_yl.grid(alpha=0.3)
     if limits:
-        for axis, (xl, yl) in zip(ax.flat, limits):
+        for axis, (xl, yl) in zip(axes, limits):
             axis.set_xlim(xl)
             axis.set_ylim(yl)
     fig.tight_layout()
-    return [(axis.get_xlim(), axis.get_ylim()) for axis in ax.flat]
+    return [(axis.get_xlim(), axis.get_ylim()) for axis in axes]
 
 
 def info_text(d):
@@ -83,14 +101,14 @@ def main():
 
     root = tk.Tk()
     root.title("Модель Солоу")
-    root.geometry("1180x720")
+    root.geometry("1300x760")
 
     left = ttk.Frame(root, padding=8)
     left.pack(side="left", fill="y")
     right = ttk.Frame(root)
     right.pack(side="right", fill="both", expand=True)
 
-    fig = Figure(figsize=(8, 6), dpi=100)
+    fig = Figure(figsize=(9, 6), dpi=100)
     canvas = FigureCanvasTkAgg(fig, master=right)
     canvas.get_tk_widget().pack(fill="both", expand=True)
 
